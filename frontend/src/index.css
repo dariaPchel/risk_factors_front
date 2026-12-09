@@ -179,3 +179,13 @@ textarea.form-input { min-height: 100px; resize: vertical; line-height: 1.5; }
 .filter-slider:focus { box-shadow: none; }
 .filter-slider:focus::-webkit-slider-thumb, .filter-slider:active::-webkit-slider-thumb { background: #00ABAA; box-shadow: none; }
 .filter-slider:active::-moz-range-thumb { background: #00ABAA; }
+
+
+/* ---------- Пагинация ---------- */
+.page-link { color: #00ABAA; }
+.page-link:hover { color: #018484; }
+.page-item.active .page-link { background: #00ABAA; border-color: #00ABAA; color: #fff; }
+.page-item.disabled .page-link { color: #aaa; }
+.grid-info { font-size: 13px; color: #999; margin-bottom: 12px; }
+.pagination { flex-wrap: nowrap; }
+.page-link { padding: 6px 10px; font-size: 14px; }

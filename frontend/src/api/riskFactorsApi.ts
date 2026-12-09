@@ -1,8 +1,26 @@
 import api from './axios';
-import type { RiskFactor } from '../modules/mock';
+import type { RiskFactor } from '../modules/Risk_Factors_mock';
 
-export const getRiskFactorsApi = (maxAge?: number) =>
-  api.get<{ data: RiskFactor[] }>('/risk_factors', { params: { maxAge } });
+export const getRiskFactorsApi = (maxAge?: number, page = 1, limit = 12) =>
+  api.get<{ data: RiskFactor[]; total: number; page: number; limit: number; query_ms: number }>(
+    '/risk_factors',
+    { params: { maxAge, page, limit } }
+  );
+
+export const getSessionId = (): string => {
+  let id = localStorage.getItem('sessionId');
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem('sessionId', id);
+  }
+  return id;
+};
+
+export const getFeedApi = () =>
+  api.get<{ batch: number; data: RiskFactor[] }>('/feed', { params: { sid: getSessionId() } });
+
+export const nextFeedApi = () =>
+  api.post<{ batch: number; data: RiskFactor[] }>('/feed/next', null, { params: { sid: getSessionId() } });
 
 export const addRiskFactorApi = (formData: FormData) =>
   api.post<{ data: RiskFactor }>('/risk_factors', formData, {

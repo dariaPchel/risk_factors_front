@@ -1,20 +1,30 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import type { PayloadAction } from '@reduxjs/toolkit';
-import { MOCK_RISK_FACTORS } from '../modules/mock';
-import type { RiskFactor } from '../modules/mock';
+import { MOCK_RISK_FACTORS } from '../modules/Risk_Factors_mock';
+import type { RiskFactor } from '../modules/Risk_Factors_mock';
 import {
   getRiskFactorsApi,
   addRiskFactorApi,
   deleteRiskFactorApi,
   likeRiskFactorApi,
   publishRiskFactorApi,
+  getFeedApi,
+  nextFeedApi,
 } from '../api/riskFactorsApi';
+
+export const PAGE_SIZE = 12;
 
 interface RiskFactorsState {
   items: RiskFactor[];
   loading: boolean;
   maxAge: number;
   likedIds: number[];
+  page: number;
+  total: number;
+  totalPages: number;
+  queryMs: number | null;
+  feed: RiskFactor[];
+  feedId: number | null;
 }
 
 const loadLikedIds = (): number[] => {
@@ -30,34 +40,64 @@ const saveLikedIds = (ids: number[]) => {
   localStorage.setItem('likedIds', JSON.stringify(ids));
 };
 
-const savedLikedIds = loadLikedIds();
+const mockFeed = (): RiskFactor[] => MOCK_RISK_FACTORS.map((f, i) => ({ ...f, seq: i + 1 }));
 
 const initialState: RiskFactorsState = {
   items: MOCK_RISK_FACTORS,
   loading: false,
   maxAge: 100,
-  likedIds: savedLikedIds,
+  likedIds: loadLikedIds(),
+  page: 1,
+  total: MOCK_RISK_FACTORS.length,
+  totalPages: 1,
+  queryMs: null,
+  feed: mockFeed(),
+  feedId: null,
 };
 
-// 1. Получение списка факторов риска
 export const fetchRiskFactorsThunk = createAsyncThunk(
   'riskFactors/fetch',
-  async (maxAge: number | undefined) => {
+  async ({ maxAge, page = 1 }: { maxAge?: number; page?: number } = {}) => {
     try {
-      const res = await getRiskFactorsApi(maxAge);
-      const data = res.data?.data;
-      // Защита: если data не массив, возвращаем пустой массив
-      return Array.isArray(data) ? data : [];
+      const res = await getRiskFactorsApi(maxAge, page, PAGE_SIZE);
+      const d = res.data;
+      return {
+        items: Array.isArray(d?.data) ? d.data : [],
+        total: d?.total ?? 0,
+        page,
+        queryMs: d?.query_ms ?? null,
+      };
     } catch {
       console.log('🔄 Бэкенд недоступен, используем мок');
-      return maxAge !== undefined
-        ? MOCK_RISK_FACTORS.filter((f) => f.age <= maxAge)
-        : MOCK_RISK_FACTORS;
+      const all = maxAge !== undefined ? MOCK_RISK_FACTORS.filter((f) => f.age <= maxAge) : MOCK_RISK_FACTORS;
+      return {
+        items: all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+        total: all.length,
+        page,
+        queryMs: null as number | null,
+      };
     }
   }
 );
 
-// 2. Добавление фактора риска
+export const fetchFeedThunk = createAsyncThunk('riskFactors/fetchFeed', async () => {
+  try {
+    const res = await getFeedApi();
+    return Array.isArray(res.data?.data) ? res.data.data : mockFeed();
+  } catch {
+    return mockFeed();
+  }
+});
+
+export const nextFeedThunk = createAsyncThunk('riskFactors/nextFeed', async () => {
+  try {
+    const res = await nextFeedApi();
+    return Array.isArray(res.data?.data) ? res.data.data : mockFeed();
+  } catch {
+    return mockFeed();
+  }
+});
+
 export const addRiskFactorThunk = createAsyncThunk(
   'riskFactors/add',
   async (formData: FormData) => {
@@ -84,7 +124,6 @@ export const addRiskFactorThunk = createAsyncThunk(
   }
 );
 
-// 3. Публикация черновика
 export const publishRiskFactorThunk = createAsyncThunk(
   'riskFactors/publish',
   async ({ id, formData }: { id: number; formData: FormData }) => {
@@ -97,7 +136,6 @@ export const publishRiskFactorThunk = createAsyncThunk(
   }
 );
 
-// 4. Удаление фактора риска
 export const deleteRiskFactorThunk = createAsyncThunk(
   'riskFactors/delete',
   async (id: number) => {
@@ -108,7 +146,6 @@ export const deleteRiskFactorThunk = createAsyncThunk(
   }
 );
 
-// 5. Лайк/дизлайк
 export const toggleLikeThunk = createAsyncThunk(
   'riskFactors/toggleLike',
   async ({ id, action }: { id: number; action: 0 | 1 }) => {
@@ -126,94 +163,81 @@ const riskFactorsSlice = createSlice({
     setMaxAge: (state, action: PayloadAction<number>) => {
       state.maxAge = action.payload;
     },
-    toggleLike: (state, action: PayloadAction<number>) => {
-      const id = action.payload;
-      const item = state.items.find((i) => i.id === id);
-      const index = state.likedIds.indexOf(id);
-      if (index > -1) {
-        state.likedIds.splice(index, 1);
-        if (item && item.likes_count > 0) item.likes_count -= 1;
-      } else {
-        state.likedIds.push(id);
-        if (item) item.likes_count += 1;
-      }
-      saveLikedIds(state.likedIds);
+    setFeedId: (state, action: PayloadAction<number>) => {
+      state.feedId = action.payload;
     },
     resetRiskFactors: (state) => {
       state.items = MOCK_RISK_FACTORS;
+      state.feed = mockFeed();
       state.loading = false;
       state.maxAge = 100;
+      state.page = 1;
+      state.total = MOCK_RISK_FACTORS.length;
+      state.totalPages = 1;
+      state.queryMs = null;
       state.likedIds = [];
+      state.feedId = null;
       localStorage.removeItem('likedIds');
     },
   },
   extraReducers: (builder) => {
     builder
-      // Fetch
       .addCase(fetchRiskFactorsThunk.pending, (state) => {
         state.loading = true;
       })
       .addCase(fetchRiskFactorsThunk.fulfilled, (state, action) => {
         state.loading = false;
-        // ЗАЩИТА: если payload не массив, оставляем старые данные
-        if (Array.isArray(action.payload)) {
-          state.items = action.payload;
-        } else {
-          console.warn('⚠️ Бэкенд вернул не массив:', action.payload);
-        }
+        state.items = action.payload.items;
+        state.page = action.payload.page;
+        state.total = action.payload.total;
+        state.totalPages = Math.max(1, Math.ceil(action.payload.total / PAGE_SIZE));
+        state.queryMs = action.payload.queryMs;
       })
       .addCase(fetchRiskFactorsThunk.rejected, (state) => {
         state.loading = false;
       })
-      // Add
+      .addCase(fetchFeedThunk.fulfilled, (state, action) => {
+        state.feed = action.payload;
+        state.feedId = null;
+      })
+      .addCase(nextFeedThunk.fulfilled, (state, action) => {
+        state.feed = action.payload;
+        state.feedId = null;
+      })
       .addCase(addRiskFactorThunk.pending, (state) => {
         state.loading = true;
       })
-      .addCase(addRiskFactorThunk.fulfilled, (state, action) => {
-        state.loading = false;
-        if (action.payload) {
-          state.items.push(action.payload);
-        }
+      .addCase(addRiskFactorThunk.fulfilled, (state) => {
+        state.loading = false; // список перезагрузится при открытии плитки
       })
       .addCase(addRiskFactorThunk.rejected, (state) => {
         state.loading = false;
       })
-      // Publish
       .addCase(publishRiskFactorThunk.fulfilled, (state, action) => {
-        const id = action.payload;
-        const item = state.items.find((i) => i.id === id);
-        if (item) {
-          item.status = 'published';
-        }
+        const item = state.items.find((i) => i.id === action.payload);
+        if (item) item.status = 'published';
       })
-      // Delete
       .addCase(deleteRiskFactorThunk.fulfilled, (state, action) => {
         state.items = state.items.filter((i) => i.id !== action.payload);
+        state.feed = state.feed.filter((i) => i.id !== action.payload);
+        state.total = Math.max(0, state.total - 1);
         state.likedIds = state.likedIds.filter((id) => id !== action.payload);
         saveLikedIds(state.likedIds);
       })
-      // Toggle Like
       .addCase(toggleLikeThunk.fulfilled, (state, action) => {
         const { id, action: likeAction } = action.payload;
-        const item = state.items.find((i) => i.id === id);
-        if (item) {
-          if (likeAction === 1) {
-            if (!state.likedIds.includes(id)) {
-              state.likedIds.push(id);
-              item.likes_count += 1;
-            }
-          } else {
-            const index = state.likedIds.indexOf(id);
-            if (index > -1) {
-              state.likedIds.splice(index, 1);
-              if (item.likes_count > 0) item.likes_count -= 1;
-            }
-          }
-          saveLikedIds(state.likedIds);
+        const targets = [...state.items, ...state.feed].filter((i) => i.id === id);
+        if (likeAction === 1 && !state.likedIds.includes(id)) {
+          state.likedIds.push(id);
+          targets.forEach((t) => { t.likes_count += 1; });
+        } else if (likeAction === 0 && state.likedIds.includes(id)) {
+          state.likedIds = state.likedIds.filter((x) => x !== id);
+          targets.forEach((t) => { if (t.likes_count > 0) t.likes_count -= 1; });
         }
+        saveLikedIds(state.likedIds);
       });
   },
 });
 
-export const { setMaxAge, toggleLike, resetRiskFactors } = riskFactorsSlice.actions;
+export const { setMaxAge, setFeedId, resetRiskFactors } = riskFactorsSlice.actions;
 export default riskFactorsSlice.reducer;

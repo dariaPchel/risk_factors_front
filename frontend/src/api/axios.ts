@@ -4,8 +4,6 @@ const api = axios.create({
   baseURL: '/api',
   timeout: 3000,
 });
-
-// ✅ Автоматически добавляем токен ко всем запросам
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
   if (token) {

@@ -3,8 +3,8 @@ import type { FormEvent, ChangeEvent } from 'react';
 import { Form, Button, Spinner, Alert } from 'react-bootstrap';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
-import { addRiskFactorThunk, publishRiskFactorThunk } from '../slices/riskFactorsSlice';
-import type { RootState, AppDispatch } from '../store/store';
+import { addRiskFactorThunk, publishRiskFactorThunk } from '../slices/Risk_Factors_Slice';
+import type { RootState, AppDispatch } from '../store/Risk_Factors_store';
 
 const DEFAULT_IMAGE = '/default-photo.png';
 const DEFAULT_VIDEO = '/default_video.mp4';
@@ -17,15 +17,14 @@ export const AddPage = () => {
   const [description, setDescription] = useState('');
   const [age, setAge] = useState('');
   const [bmi, setBmi] = useState('');
-  
+
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string>('');
   const [videoPreview, setVideoPreview] = useState<string>('');
   const [fileError, setFileError] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
-  
-  // ХРАНИМ ID ЧЕРНОВИКА
+
   const [draftId, setDraftId] = useState<number | null>(null);
 
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -75,7 +74,7 @@ export const AddPage = () => {
     setVideoPreview(URL.createObjectURL(file));
   };
 
-  // ШАГ 1: Создаём черновик и ПОЛУЧАЕМ ЕГО ID
+  // ШАГ 1: Создаём черновик с медиа и названием
   const handleSaveDraft = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSubmitError(null);
@@ -89,13 +88,12 @@ export const AddPage = () => {
     try {
       const result = await dispatch(addRiskFactorThunk(formData)).unwrap();
       console.log('✅ Черновик создан, ответ бэкенда:', result);
-      
-      // Бэкенд возвращает объект { id: 123, name: "...", ... }
+
       const newId = (result as any)?.id || (result as any)?.ID;
-      
+
       if (newId && newId > 0) {
-        setDraftId(newId); // ЗАПОМИНАЕМ ID!
-        setStep(2);        // Переходим ко второму шагу
+        setDraftId(newId);
+        setStep(2);
       } else {
         setSubmitError('Не удалось получить ID черновика');
       }
@@ -105,11 +103,11 @@ export const AddPage = () => {
     }
   };
 
-  // ШАГ 2: Публикуем черновик по его ID
+  // ШАГ 2: Публикуем черновик (медиа уже загружены на шаге 1, повторно не отправляем)
   const handlePublish = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSubmitError(null);
-    
+
     if (!draftId) {
       setSubmitError('ID черновика не найден. Начните сначала.');
       return;
@@ -122,7 +120,6 @@ export const AddPage = () => {
 
     try {
       console.log('🚀 Публикуем черновик с ID:', draftId);
-      // ВЫЗЫВАЕМ ИМЕННО PUBLISH THUNK
       await dispatch(publishRiskFactorThunk({ id: draftId, formData })).unwrap();
       navigate('/risk_factors_grid');
     } catch (err: any) {
@@ -131,7 +128,10 @@ export const AddPage = () => {
     }
   };
 
-  const clickable = { cursor: 'pointer' } as const;
+  // Стили зависят от шага: на шаге 2 медиа заблокированы
+  const mediaStyle = step === 1
+    ? { cursor: 'pointer', opacity: 1 }
+    : { cursor: 'not-allowed', opacity: 0.85, pointerEvents: 'none' as const };
 
   return (
     <div className="add-container">
@@ -143,47 +143,126 @@ export const AddPage = () => {
         </Alert>
       )}
 
-      <input ref={imageInputRef} type="file" accept="image/*" onChange={handleImageChange} style={{ display: 'none' }} />
-      <input ref={videoInputRef} type="file" accept="video/*" onChange={handleVideoChange} style={{ display: 'none' }} />
+      {/* Скрытые инпуты */}
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleImageChange}
+        style={{ display: 'none' }}
+        disabled={step === 2}
+      />
+      <input
+        ref={videoInputRef}
+        type="file"
+        accept="video/*"
+        onChange={handleVideoChange}
+        style={{ display: 'none' }}
+        disabled={step === 2}
+      />
 
+      {/* Блок медиа: кликабелен только на шаге 1 */}
       <div className="upload-section">
-        <div className="upload-card" style={{ marginBottom: '16px', ...clickable }} onClick={() => imageInputRef.current?.click()} role="button" tabIndex={0}>
+        <div
+          className="upload-card"
+          style={{ marginBottom: '16px', ...mediaStyle }}
+          onClick={() => step === 1 && imageInputRef.current?.click()}
+          role={step === 1 ? 'button' : undefined}
+          tabIndex={step === 1 ? 0 : -1}
+        >
           <img src={imagePreview || DEFAULT_IMAGE} alt="Изображение" className="upload-preview" />
         </div>
-        <div className="upload-card" style={clickable} onClick={() => videoInputRef.current?.click()} role="button" tabIndex={0}>
-          <video key={videoPreview || DEFAULT_VIDEO} src={videoPreview || DEFAULT_VIDEO} className="upload-preview-video" autoPlay loop muted playsInline />
+        <div
+          className="upload-card"
+          style={mediaStyle}
+          onClick={() => step === 1 && videoInputRef.current?.click()}
+          role={step === 1 ? 'button' : undefined}
+          tabIndex={step === 1 ? 0 : -1}
+        >
+          <video
+            key={videoPreview || DEFAULT_VIDEO}
+            src={videoPreview || DEFAULT_VIDEO}
+            className="upload-preview-video"
+            autoPlay
+            loop
+            muted
+            playsInline
+          />
         </div>
-        {fileError && <div style={{ color: '#FF4757', fontSize: 13, marginTop: 8 }}>{fileError}</div>}
+        {fileError && step === 1 && (
+          <div style={{ color: '#FF4757', fontSize: 13, marginTop: 8 }}>{fileError}</div>
+        )}
       </div>
 
+      {/* ШАГ 1 */}
       {step === 1 && (
         <Form onSubmit={handleSaveDraft}>
           <div className="form-card">
             <Form.Label>Название фактора риска</Form.Label>
-            <Form.Control type="text" className="form-input" placeholder="Например: Возраст старше 70 лет" value={name} onChange={(e: ChangeEvent<HTMLInputElement>) => setName(e.target.value)} required />
+            <Form.Control
+              type="text"
+              className="form-input"
+              placeholder="Например: Возраст старше 70 лет"
+              value={name}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
+              required
+            />
           </div>
           <Button type="submit" className="btn-save" disabled={loading}>
-            {loading ? <Spinner animation="border" size="sm" /> : 'Далее (Сохранить черновик)'}
+            {loading ? <Spinner animation="border" size="sm" /> : 'Далее'}
           </Button>
         </Form>
       )}
 
+      {/* ШАГ 2 */}
       {step === 2 && (
         <Form onSubmit={handlePublish}>
           <div className="form-card">
             <h3 className="form-card-title">Заполните данные для публикации</h3>
+
             <Form.Label>Название</Form.Label>
-            <Form.Control type="text" className="form-input" value={name} readOnly />
-            <Form.Label>Описание</Form.Label>
-            <Form.Control as="textarea" rows={3} className="form-input" placeholder="Краткое описание фактора риска..." value={description} onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setDescription(e.target.value)} required />
-            <div className="form-row">
-              <div>
+            <Form.Control
+              type="text"
+              className="form-input"
+              value={name}
+              readOnly
+              style={{ backgroundColor: '#f8f9fa' }}
+            />
+
+            <Form.Label className="mt-3">Описание</Form.Label>
+            <Form.Control
+              as="textarea"
+              rows={3}
+              className="form-input"
+              placeholder="Краткое описание фактора риска..."
+              value={description}
+              onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setDescription(e.target.value)}
+              required
+            />
+
+            <div className="form-row mt-3">
+              <div style={{ flex: 1, marginRight: '10px' }}>
                 <Form.Label>Возраст (лет)</Form.Label>
-                <Form.Control type="number" className="form-input" placeholder="70" value={age} onChange={(e: ChangeEvent<HTMLInputElement>) => setAge(e.target.value)} required />
+                <Form.Control
+                  type="number"
+                  className="form-input"
+                  placeholder="70"
+                  value={age}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => setAge(e.target.value)}
+                  required
+                />
               </div>
-              <div>
+              <div style={{ flex: 1 }}>
                 <Form.Label>ИМТ</Form.Label>
-                <Form.Control type="number" step="0.1" className="form-input" placeholder="24.5" value={bmi} onChange={(e: ChangeEvent<HTMLInputElement>) => setBmi(e.target.value)} required />
+                <Form.Control
+                  type="number"
+                  step="0.1"
+                  className="form-input"
+                  placeholder="24.5"
+                  value={bmi}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => setBmi(e.target.value)}
+                  required
+                />
               </div>
             </div>
           </div>

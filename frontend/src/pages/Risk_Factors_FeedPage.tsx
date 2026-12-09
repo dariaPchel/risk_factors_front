@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import type { RootState, AppDispatch } from '../store/store';
-import { toggleLikeThunk } from '../slices/riskFactorsSlice';
+import type { RootState, AppDispatch } from '../store/Risk_Factors_store';
+import { toggleLikeThunk, nextFeedThunk } from '../slices/Risk_Factors_Slice';
 import avatar from '../assets/favicon.jpg';
 
 const DEFAULT_IMAGE = '/default-photo.png';
@@ -12,16 +12,17 @@ export const FeedPage = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const dispatch = useDispatch<AppDispatch>();
-  const { items, likedIds } = useSelector((state: RootState) => state.riskFactors);
+  const { feed, items, likedIds } = useSelector((state: RootState) => state.riskFactors);
   const { isAuthenticated } = useSelector((state: RootState) => state.auth);
 
   const [showFullDescription, setShowFullDescription] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
 
-  // ЗАЩИТА: если items не массив, используем пустой
-  const safeItems = Array.isArray(items) ? items : [];
-  const currentIndex = Math.max(0, safeItems.findIndex((f) => f.id === Number(id)));
-  const factor = safeItems[currentIndex];
+  const safeFeed = Array.isArray(feed) ? feed : [];
+  const idx = safeFeed.findIndex((f) => f.id === Number(id));
+  // Карточка, открытая из плитки, может не входить в ленту — тогда показываем её саму
+  const factor =
+    idx >= 0 ? safeFeed[idx] : (items.find((f) => f.id === Number(id)) ?? safeFeed[0]);
 
   useEffect(() => {
     setShowFullDescription(false);
@@ -30,9 +31,16 @@ export const FeedPage = () => {
 
   if (!factor) return <div style={{ padding: 20, color: 'white' }}>Карточка не найдена</div>;
 
-  const goTo = (index: number) => {
-    const total = safeItems.length;
-    navigate(`/risk_factors_feed/${safeItems[(index + total) % total].id}`);
+  const goNext = async () => {
+    if (safeFeed.length === 0) return;
+    if (idx >= 0 && idx === safeFeed.length - 1) {
+      // просмотрены все 100 — формируем новые 100
+      const next = await dispatch(nextFeedThunk()).unwrap();
+      if (next.length) navigate(`/risk_factors_feed/${next[0].id}`);
+      return;
+    }
+    const nextIndex = idx >= 0 ? idx + 1 : 0;
+    navigate(`/risk_factors_feed/${safeFeed[nextIndex].id}`);
   };
 
   const handleLike = () => {
@@ -41,10 +49,7 @@ export const FeedPage = () => {
       return;
     }
     const isCurrentlyLiked = likedIds.includes(factor.id);
-    dispatch(toggleLikeThunk({ 
-      id: factor.id, 
-      action: isCurrentlyLiked ? 0 : 1 
-    }));
+    dispatch(toggleLikeThunk({ id: factor.id, action: isCurrentlyLiked ? 0 : 1 }));
   };
 
   const isLiked = likedIds.includes(factor.id);
@@ -115,10 +120,7 @@ export const FeedPage = () => {
           </div>
         </div>
       </div>
-      <button type="button" className="nav-up-corner" onClick={() => goTo(currentIndex - 1)} aria-label="Предыдущая">
-        <svg viewBox="0 0 24 24"><path d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z" /></svg>
-      </button>
-      <button type="button" className="nav-down-corner" onClick={() => goTo(currentIndex + 1)} aria-label="Следующая">
+      <button type="button" className="nav-down-corner" onClick={goNext} aria-label="Следующая">
         <svg viewBox="0 0 24 24"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z" /></svg>
       </button>
     </div>

@@ -3,8 +3,9 @@ import type { FormEvent, ChangeEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { Form, Button, Alert } from 'react-bootstrap';
-import { loginUser } from '../slices/authSlice';
-import type { AppDispatch } from '../store/store';
+import { loginUser } from '../slices/Risk_Factors_authSlice';
+import { fetchFeedThunk } from '../slices/Risk_Factors_Slice';
+import type { AppDispatch } from '../store/Risk_Factors_store';
 
 export const LoginPage = () => {
   const [email, setEmail] = useState('');
@@ -20,6 +21,7 @@ export const LoginPage = () => {
 
     try {
       await dispatch(loginUser({ email, password })).unwrap();
+      dispatch(fetchFeedThunk());
       navigate('/risk_factors_grid');
     } catch (err: any) {
       setError(err.message || 'Не удалось войти. Проверьте email и пароль.');

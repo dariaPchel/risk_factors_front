@@ -1,5 +1,5 @@
 import { Card } from 'react-bootstrap';
-import type { RiskFactor } from '../modules/mock';
+import type { RiskFactor } from '../modules/Risk_Factors_mock';
 
 const DEFAULT_IMAGE = '/default-photo.png';
 

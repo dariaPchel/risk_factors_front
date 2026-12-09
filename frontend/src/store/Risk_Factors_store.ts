@@ -1,6 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit';
-import authReducer from '../slices/authSlice';
-import riskFactorsReducer from '../slices/riskFactorsSlice';
+import authReducer from '../slices/Risk_Factors_authSlice';
+import riskFactorsReducer from '../slices/Risk_Factors_Slice';
 
 export const store = configureStore({
   reducer: {

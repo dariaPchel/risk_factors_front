@@ -12,8 +12,9 @@ export interface RiskFactor {
   published_at: string | null;
   user_id: number;
   risk_percentage?: number;
-  is_liked?: number;   // 1 — лайкнул текущий пользователь (приходит с бэкенда)
-  is_creator?: number; // 1 — создатель текущий пользователь (приходит с бэкенда)
+  is_liked?: number;
+  is_creator?: number;
+  seq?: number;
 }
 
 export const MOCK_RISK_FACTORS: RiskFactor[] = [

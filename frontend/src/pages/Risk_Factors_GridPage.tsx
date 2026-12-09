@@ -2,34 +2,39 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { Spinner } from 'react-bootstrap';
-import type { RootState, AppDispatch } from '../store/store';
+import type { RootState, AppDispatch } from '../store/Risk_Factors_store';
 import {
   fetchRiskFactorsThunk,
   deleteRiskFactorThunk,
   setMaxAge,
-} from '../slices/riskFactorsSlice';
-import { AgeFilter } from '../components/AgeFilter';
-import { RiskCard } from '../components/RiskCard';
+} from '../slices/Risk_Factors_Slice';
+import { AgeFilter } from '../components/Risk_Factors_AgeFilter';
+import { RiskCard } from '../components/Risk_Factors_RiskCard';
+import { Pagination } from '../components/Risk_Factors_Pagination';
 
 export const GridPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch<AppDispatch>();
-  const { items, loading, maxAge, likedIds } = useSelector(
+  const { items, loading, maxAge, likedIds, page, totalPages, total, queryMs } = useSelector(
     (state: RootState) => state.riskFactors
   );
   const { isAuthenticated } = useSelector((state: RootState) => state.auth);
 
-  // Локальное состояние для ползунка (пока не нажали "Применить")
   const [tempMaxAge, setTempMaxAge] = useState(maxAge);
 
-  // Загружаем данные ТОЛЬКО при первом монтировании
+  // При возврате на страницу сохраняются и фильтр, и номер страницы из Redux
   useEffect(() => {
-    dispatch(fetchRiskFactorsThunk(maxAge));
-  }, []); 
+    dispatch(fetchRiskFactorsThunk({ maxAge, page }));
+  }, []);
 
   const handleApply = () => {
     dispatch(setMaxAge(tempMaxAge));
-    dispatch(fetchRiskFactorsThunk(tempMaxAge));
+    dispatch(fetchRiskFactorsThunk({ maxAge: tempMaxAge, page: 1 }));
+  };
+
+  const handlePageChange = (p: number) => {
+    dispatch(fetchRiskFactorsThunk({ maxAge, page: p }));
+    window.scrollTo({ top: 0 });
   };
 
   const handleCardClick = (id: number) => {
@@ -50,6 +55,11 @@ export const GridPage = () => {
         onApply={handleApply}
       />
 
+      <p className="grid-info">
+        Найдено: {total}
+        {queryMs !== null && ` · запрос к БД: ${queryMs.toFixed(1)} мс`}
+      </p>
+
       {loading && (
         <div style={{ textAlign: 'center', padding: 40 }}>
           <Spinner animation="border" style={{ color: '#00ABAA' }} />
@@ -68,20 +78,16 @@ export const GridPage = () => {
                 onClick={handleCardClick}
                 isLiked={likedIds.includes(factor.id)}
               />
-              
-              {/* Кнопка удаления только для автора карточки (is_creator === 1) */}
               {isAuthenticated && factor.is_creator === 1 && (
-                <button
-                  className="btn-delete"
-                  onClick={() => handleDelete(factor.id)}
-                >
+                <button className="btn-delete" onClick={() => handleDelete(factor.id)}>
                   Удалить
                 </button>
               )}
-              
             </div>
           ))}
       </div>
+
+      <Pagination currentPage={page} totalPages={totalPages} onPageChange={handlePageChange} />
     </div>
   );
 };

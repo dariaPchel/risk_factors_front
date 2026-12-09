@@ -1,9 +1,9 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { useState } from 'react';
-import type { RootState, AppDispatch } from '../store/store';
-import { logoutUser } from '../slices/authSlice';
-import { resetRiskFactors, fetchRiskFactorsThunk } from '../slices/riskFactorsSlice';
+import type { RootState, AppDispatch } from '../store/Risk_Factors_store';
+import { logoutUser } from '../slices/Risk_Factors_authSlice';
+import { resetRiskFactors, fetchRiskFactorsThunk, fetchFeedThunk } from '../slices/Risk_Factors_Slice';
 import { logoutApi } from '../api/riskFactorsApi';
 import feedIcon from '../assets/feed.jpg';
 import feedIconActive from '../assets/hover-feed.jpg';
@@ -46,15 +46,16 @@ export const BottomNav = () => {
     } catch {
       // бэкенд недоступен — выходим локально
     }
-  dispatch(logoutUser())
+    await dispatch(logoutUser()); // дождаться удаления токена, чтобы лента запросилась уже как гость
     dispatch(resetRiskFactors());
-    dispatch(fetchRiskFactorsThunk(100)); // перезагрузка списка уже как гость
+    dispatch(fetchRiskFactorsThunk({ maxAge: 100, page: 1 }));
+    dispatch(fetchFeedThunk());
     navigate('/login');
   };
 
   return (
     <nav className="bottom-nav">
-      <Link to="/risk_factors_feed/1" className={`nav-item ${feedActive ? 'active' : ''}`}>
+      <Link to="/risk_factors_feed" className={`nav-item ${feedActive ? 'active' : ''}`}>
         <NavIcon name="feed" alt="Лента" active={feedActive} />
         <span>Лента</span>
       </Link>
