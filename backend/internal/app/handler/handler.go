@@ -242,6 +242,36 @@ func (h *Handler) LogoutUser(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, gin.H{"status": "success", "message": "Деавторизация успешна"})
 }
 
+func factorToJSON(f repository.RiskFactor, currentUserID uint) gin.H {
+	isCreator := 0
+	if currentUserID != 0 && f.CreatedBy == currentUserID {
+		isCreator = 1
+	}
+	isLiked := 0
+	for _, user := range f.LikedBy {
+		if user.ID == currentUserID {
+			isLiked = 1
+			break
+		}
+	}
+	return gin.H{
+		"id":              f.ID,
+		"name":            f.Name,
+		"description":     f.Description,
+		"age":             f.Age,
+		"bmi":             f.BMI,
+		"risk_percentage": f.RiskPercentage,
+		"image_url":       f.ImageURL,
+		"video_url":       f.VideoURL,
+		"likes_count":     len(f.LikedBy),
+		"is_creator":      isCreator,
+		"is_liked":        isLiked,
+		"status":          f.Status,
+		"created_at":      f.CreatedAt,
+		"published_at":    f.PublishedAt,
+	}
+}
+
 func (h *Handler) GetRiskFactors(ctx *gin.Context) {
 	currentUserID := getCurrentUserID(ctx)
 	var maxAge *int
@@ -250,42 +280,39 @@ func (h *Handler) GetRiskFactors(ctx *gin.Context) {
 			maxAge = &age
 		}
 	}
-	factors, err := h.Repository.GetRiskFactors(maxAge)
+
+	page, _ := strconv.Atoi(ctx.DefaultQuery("page", "1"))
+	if page < 1 {
+		page = 1
+	}
+	limit, _ := strconv.Atoi(ctx.DefaultQuery("limit", "12"))
+	if limit < 1 {
+		limit = 12
+	}
+	if limit > 100 { // ограничение количества на бэкенде
+		limit = 100
+	}
+	offset := (page - 1) * limit
+
+	start := time.Now()
+	factors, total, err := h.Repository.GetRiskFactorsPage(maxAge, limit, offset)
+	queryMs := float64(time.Since(start).Microseconds()) / 1000
 	if err != nil {
 		ctx.JSON(http.StatusInternalServerError, gin.H{"message": "Ошибка получения списка"})
 		return
 	}
-	var result []gin.H
+
+	result := make([]gin.H, 0, len(factors))
 	for _, f := range factors {
-		isCreator := 0
-		if f.CreatedBy == currentUserID {
-			isCreator = 1
-		}
-		isLiked := 0
-		for _, user := range f.LikedBy {
-			if user.ID == currentUserID {
-				isLiked = 1
-				break
-			}
-		}
-		result = append(result, gin.H{
-			"id":              f.ID,
-			"name":            f.Name,
-			"description":     f.Description,
-			"age":             f.Age,
-			"bmi":             f.BMI,
-			"risk_percentage": f.RiskPercentage,
-			"image_url":       f.ImageURL,
-			"video_url":       f.VideoURL,
-			"likes_count":     len(f.LikedBy),
-			"is_creator":      isCreator,
-			"is_liked":        isLiked,
-			"status":          f.Status,
-			"created_at":      f.CreatedAt,
-			"published_at":    f.PublishedAt,
-		})
+		result = append(result, factorToJSON(f, currentUserID))
 	}
-	ctx.JSON(http.StatusOK, gin.H{"data": result})
+	ctx.JSON(http.StatusOK, gin.H{
+		"data":     result,
+		"total":    total,
+		"page":     page,
+		"limit":    limit,
+		"query_ms": queryMs, // для демонстрации индекса
+	})
 }
 
 func (h *Handler) GetFeed(ctx *gin.Context) {
@@ -295,7 +322,7 @@ func (h *Handler) GetFeed(ctx *gin.Context) {
 	var err error
 
 	if idStr == "" {
-		factors, _ := h.Repository.GetRiskFactors(nil)
+		factors, _, _ := h.Repository.GetRiskFactorsPage(nil, 1, 0)
 		if len(factors) > 0 {
 			factor = factors[0]
 		} else {
@@ -552,4 +579,39 @@ type RegisterRequest struct {
 	Name     string `json:"name" binding:"required"`
 	Email    string `json:"email" binding:"required,email"`
 	Password string `json:"password" binding:"required,min=6"`
+}
+
+func feedSessionID(ctx *gin.Context) string {
+	if uid := getCurrentUserID(ctx); uid != 0 {
+		return fmt.Sprintf("user:%d", uid)
+	}
+	if sid := ctx.Query("sid"); sid != "" {
+		return "guest:" + sid
+	}
+	return ""
+}
+
+func (h *Handler) GetRandomFeed(ctx *gin.Context)  { h.respondFeed(ctx, false) }
+func (h *Handler) NextRandomFeed(ctx *gin.Context) { h.respondFeed(ctx, true) }
+
+func (h *Handler) respondFeed(ctx *gin.Context, forceNew bool) {
+	sid := feedSessionID(ctx)
+	if sid == "" {
+		ctx.JSON(http.StatusBadRequest, gin.H{"message": "нужен параметр sid"})
+		return
+	}
+	factors, batch, err := h.Repository.GetRandomFeed(ctx.Request.Context(), sid, forceNew)
+	if err != nil {
+		logrus.Error("Ошибка ленты: ", err)
+		ctx.JSON(http.StatusInternalServerError, gin.H{"message": "Ошибка формирования ленты"})
+		return
+	}
+	currentUserID := getCurrentUserID(ctx)
+	data := make([]gin.H, 0, len(factors))
+	for i, f := range factors {
+		item := factorToJSON(f, currentUserID)
+		item["seq"] = i + 1 // порядковый номер в ленте
+		data = append(data, item)
+	}
+	ctx.JSON(http.StatusOK, gin.H{"batch": batch, "data": data})
 }

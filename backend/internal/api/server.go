@@ -43,6 +43,8 @@ func StartServer() {
 		api.DELETE("/risk_factors/:id", h.AuthMiddleware(), h.DeleteRiskFactor)
 		api.POST("/risk_factors/:id/like", h.AuthMiddleware(), h.LikeRiskFactor)
 		api.POST("/users/logout", h.AuthMiddleware(), h.LogoutUser)
+		api.GET("/feed", h.OptionalAuthMiddleware(), h.GetRandomFeed)
+		api.POST("/feed/next", h.OptionalAuthMiddleware(), h.NextRandomFeed)
 	}
 
 	// 3. Раздача React-фронтенда (SPA) БЕЗ конфликта маршрутов

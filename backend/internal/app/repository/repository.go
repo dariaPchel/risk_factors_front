@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"mime/multipart"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/go-redis/redis/v8"
@@ -263,4 +264,100 @@ func (r *Repository) IsBlacklisted(ctx context.Context, token string) (bool, err
 		return false, err
 	}
 	return val == "1", nil
+}
+
+// ---------- Пагинация ----------
+
+func (r *Repository) GetRiskFactorsPage(maxAge *int, limit, offset int) ([]RiskFactor, int64, error) {
+	base := r.db.Model(&RiskFactor{}).Where("status = ?", "published")
+	if maxAge != nil {
+		base = base.Where("age <= ?", *maxAge)
+	}
+
+	var total int64
+	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	var factors []RiskFactor
+	err := base.Session(&gorm.Session{}).
+		Preload("LikedBy").
+		Order("id ASC").
+		Limit(limit).Offset(offset).
+		Find(&factors).Error
+	return factors, total, err
+}
+
+// ---------- Лента в Redis ----------
+
+const feedSize = 100
+const feedTTL = 24 * time.Hour
+
+func feedKey(sid string) string  { return "feed:" + sid }
+func batchKey(sid string) string { return "feed:batch:" + sid }
+
+func (r *Repository) BuildFeed(ctx context.Context, sid string) error {
+	var ids []uint
+	err := r.db.Model(&RiskFactor{}).
+		Where("status = ?", "published").
+		Order("random()").Limit(feedSize).
+		Pluck("id", &ids).Error
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	vals := make([]interface{}, len(ids))
+	for i, id := range ids {
+		vals[i] = id
+	}
+	pipe := r.RedisClient.TxPipeline()
+	pipe.Del(ctx, feedKey(sid))
+	pipe.RPush(ctx, feedKey(sid), vals...)
+	pipe.Expire(ctx, feedKey(sid), feedTTL)
+	pipe.Incr(ctx, batchKey(sid))
+	pipe.Expire(ctx, batchKey(sid), feedTTL)
+	_, err = pipe.Exec(ctx)
+	return err
+}
+
+func (r *Repository) GetRandomFeed(ctx context.Context, sid string, forceNew bool) ([]RiskFactor, int, error) {
+	exists, err := r.RedisClient.Exists(ctx, feedKey(sid)).Result()
+	if err != nil {
+		return nil, 0, err
+	}
+	if forceNew || exists == 0 {
+		if err := r.BuildFeed(ctx, sid); err != nil {
+			return nil, 0, err
+		}
+	}
+
+	strIDs, err := r.RedisClient.LRange(ctx, feedKey(sid), 0, -1).Result()
+	if err != nil {
+		return nil, 0, err
+	}
+	ids := make([]uint, 0, len(strIDs))
+	for _, s := range strIDs {
+		n, _ := strconv.ParseUint(s, 10, 64)
+		ids = append(ids, uint(n))
+	}
+
+	var factors []RiskFactor
+	if len(ids) > 0 {
+		if err := r.db.Preload("LikedBy").
+			Where("id IN ? AND status = ?", ids, "published").
+			Find(&factors).Error; err != nil {
+			return nil, 0, err
+		}
+	}
+	byID := make(map[uint]RiskFactor, len(factors))
+	for _, f := range factors {
+		byID[f.ID] = f
+	}
+	ordered := make([]RiskFactor, 0, len(ids)) // порядок как в Redis = порядковые номера
+	for _, id := range ids {
+		if f, ok := byID[id]; ok {
+			ordered = append(ordered, f)
+		}
+	}
+	batch, _ := r.RedisClient.Get(ctx, batchKey(sid)).Int()
+	return ordered, batch, nil
 }
